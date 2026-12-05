@@ -32,6 +32,14 @@ permissions change.
 
 Leave out the Spotify logo, and Apple logos or product images, in screenshots. A plain track title on the ring is fine.
 
+## Screenshots
+
+Five 2880×1800 JPEGs in `docs/screenshots/`: hero, now playing, infinity mirror, black hole + reactive colors, stereo.
+Regenerate them with `tools/screenshots/make.sh` while music is playing.
+
+`2-now-playing.jpg` shows a real album cover and track (Eppu Normaali). Third-party artwork in screenshots can get
+flagged under 5.2.2. To be safe, re-shoot it with a royalty-free track or one you have rights to, or upload the other four only.
+
 ## App Privacy ("nutrition label")
 
 Answer **Data Not Collected**. The app has no analytics, accounts or tracking. The only network traffic is downloading
@@ -82,5 +90,4 @@ URL. Short version:
 | 5.2.1 / 5.2.2 third-party names | The "Spotify Green" swatch is renamed "Green". Spotify and Apple Music are only named to say it works with them. Add the disclaimer to the description. |
 | Export compliance | `ITSAppUsesNonExemptEncryption = NO` (HTTPS only). |
 
-Still to do before submitting: register the bundle ID `com.bololoo.ringvisz`, turn on GitHub Pages and add the privacy URL, take screenshots
-(2880×1800 or 1440×900), and try the archive build on a clean user account to see the permission prompts.
+Still to do before submitting: register the bundle ID `com.bololoo.ringvisz`, turn on GitHub Pages and add the privacy URL, and try the archive build on a clean user account to see the permission prompts.
