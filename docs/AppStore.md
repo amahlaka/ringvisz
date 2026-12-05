@@ -40,7 +40,12 @@ Spotify's album cover image from the URL Spotify gives the app, and that sends n
 The privacy manifest (`RingVisz/PrivacyInfo.xcprivacy`) matches this: no tracking, no collected data, and the
 UserDefaults API listed with reason CA92.1 (the app's own settings).
 
-## Privacy policy (required: host it and add the URL)
+## Privacy policy
+
+Full page: `docs/privacy.html`, published by GitHub Pages at **https://amahlaka.github.io/ringvisz/privacy.html**
+(enable Pages: repo Settings › Pages › Deploy from a branch › `main` / `/docs`). Use
+https://amahlaka.github.io/ringvisz/ as the Marketing URL and https://github.com/amahlaka/ringvisz/issues as the Support
+URL. Short version:
 
 > RingVisz doesn't collect, store or share any personal data. Audio from the source you choose is analyzed in memory on
 > your Mac to draw the visualizer, and is never recorded or sent anywhere. To show song info, RingVisz asks Spotify or
@@ -72,10 +77,10 @@ UserDefaults API listed with reason CA92.1 (the app's own settings).
 | 2.5.1 public APIs only | Process taps, `proc_pidpath` and AppleScript are all public. |
 | 4.2 minimum functionality | OK: a full app with settings. |
 | 5.1.1(ii) purpose strings | Rewritten to say what is used, why, and that audio isn't recorded or sent. |
-| 5.1.1(i) privacy policy | Text above. It still has to be hosted and the URL added. |
+| 5.1.1(i) privacy policy | `docs/privacy.html`, served by GitHub Pages. Add the URL in App Store Connect. |
 | 5.1.2 data use | Nothing collected. The privacy manifest is included. |
 | 5.2.1 / 5.2.2 third-party names | The "Spotify Green" swatch is renamed "Green". Spotify and Apple Music are only named to say it works with them. Add the disclaimer to the description. |
 | Export compliance | `ITSAppUsesNonExemptEncryption = NO` (HTTPS only). |
 
-Still to do before submitting: register the bundle ID `com.bololoo.ringvisz`, host the privacy policy, take screenshots
+Still to do before submitting: register the bundle ID `com.bololoo.ringvisz`, turn on GitHub Pages and add the privacy URL, take screenshots
 (2880×1800 or 1440×900), and try the archive build on a clean user account to see the permission prompts.
