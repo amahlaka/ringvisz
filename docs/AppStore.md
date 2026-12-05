@@ -34,7 +34,8 @@ Leave out the Spotify logo, and Apple logos or product images, in screenshots. A
 
 ## Screenshots
 
-Five 2880×1800 JPEGs in `docs/screenshots/`: hero, now playing, infinity mirror, black hole + reactive colors, stereo.
+Six 2880×1800 JPEGs in `docs/screenshots/`: hero, now playing, infinity mirror, black hole + reactive colors, stereo,
+and `6-desktop.jpg`, a full Mac desktop (generated wallpaper, menu bar and notes window) with the ring floating over it.
 Regenerate them with `tools/screenshots/make.sh` while music is playing in any app.
 
 The screenshot script runs the Debug build with `RINGVISZ_DEMO=1`. That shows a made-up track ("Neon Drift" by Aurora
