@@ -1,12 +1,10 @@
 #!/bin/zsh
-# Builds RingVisz.app into ./build and ad-hoc signs it.
+# Command-line build of RingVisz.app (Release, ad-hoc signed) into ./build/RingVisz.app.
+# For development and App Store archives, open RingVisz.xcodeproj in Xcode instead.
 set -euo pipefail
 cd "$(dirname "$0")"
-swift build -c release
-APP=build/RingVisz.app
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/RingVisz "$APP/Contents/MacOS/RingVisz"
-cp Resources/Info.plist "$APP/Contents/Info.plist"
-codesign --force --sign - "$APP"
-echo "Built $APP"
+xcodebuild -project RingVisz.xcodeproj -scheme RingVisz -configuration Release \
+  -derivedDataPath build/DerivedData CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build -quiet
+rm -rf build/RingVisz.app
+cp -R build/DerivedData/Build/Products/Release/RingVisz.app build/
+echo "Built build/RingVisz.app"

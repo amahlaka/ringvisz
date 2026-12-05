@@ -216,8 +216,8 @@ final class AudioTap {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .notDetermined:
             onStatus?("Waiting for microphone permission…")
-            AVCaptureDevice.requestAccess(for: .audio) { _ in
-                DispatchQueue.main.async { [weak self] in self?.rebuild() }
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
+                DispatchQueue.main.async { self?.rebuild() }
             }
             return
         case .denied, .restricted:
@@ -323,13 +323,35 @@ final class AudioTap {
         var addr = address(kAudioProcessPropertyPID)
         guard AudioObjectGetPropertyData(obj, &addr, 0, nil, &size, &pid) == noErr, pid > 0 else { return nil }
         var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
-        let path = String(cString: buf)
-        guard let r = path.range(of: ".app/") else { return nil }
-        let appPath = String(path[..<r.lowerBound]) + ".app"
-        guard let bid = Bundle(path: appPath)?.bundleIdentifier else { return nil }
-        let name = FileManager.default.displayName(atPath: appPath).replacingOccurrences(of: ".app", with: "")
-        return (bid, name)
+        if proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 {
+            let path = String(cString: buf)
+            if let r = path.range(of: ".app/") {
+                let appPath = String(path[..<r.lowerBound]) + ".app"
+                if let bid = Bundle(path: appPath)?.bundleIdentifier {
+                    let name = FileManager.default.displayName(atPath: appPath).replacingOccurrences(of: ".app", with: "")
+                    return (bid, name)
+                }
+            }
+        }
+        return owningAppByBundleID(of: obj, pid: pid)
+    }
+
+    /// Fallback when the executable path can't be read (e.g. inside the App Sandbox): match the
+    /// process's bundle ID ("com.spotify.client.helper") to a running app ("com.spotify.client").
+    private static func owningAppByBundleID(of obj: AudioObjectID, pid: pid_t) -> (bundleID: String, name: String)? {
+        if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular,
+           let bid = app.bundleIdentifier {
+            return (bid, app.localizedName ?? appName(bid))
+        }
+        guard let procID = stringProperty(obj, kAudioProcessPropertyBundleID), !procID.isEmpty else { return nil }
+        let match = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app -> (String, String)? in
+                guard let bid = app.bundleIdentifier, procID == bid || procID.hasPrefix(bid + ".") else { return nil }
+                return (bid, app.localizedName ?? appName(bid))
+            }
+            .max { $0.0.count < $1.0.count }
+        return match.map { (bundleID: $0.0, name: $0.1) }
     }
 
     static func inputDevices() -> [InputDevice] {
