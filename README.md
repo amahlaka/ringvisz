@@ -28,8 +28,8 @@ System Settings › Privacy & Security › Screen & System Audio Recording.
 ## Before submitting to the App Store
 
 1. Team and bundle ID (`com.bololoo.ringvisz`) are set in the project. Register the ID in App Store Connect.
-2. Turn on GitHub Pages (Settings › Pages › `main` / `/docs`) so the privacy policy is live at
-   https://amahlaka.github.io/ringvisz/privacy.html, then fill in the listing from [docs/AppStore.md](docs/AppStore.md).
+2. Fill in the listing from [docs/AppStore.md](docs/AppStore.md). The privacy policy is live at
+   https://ringvisz.bololoo.com/privacy.html (GitHub Pages, served from `/docs`).
 3. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` for each upload.
 4. Product › Archive, then Distribute App › App Store Connect.
 
