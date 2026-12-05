@@ -10,7 +10,7 @@ enum ReactiveStyle: String, CaseIterable {
     case heat
     /// Every beat jumps to a new color and flashes toward white, then fades back.
     case pulse
-    /// Palette taken from the current Spotify album cover.
+    /// Palette taken from the current album cover (Spotify or Apple Music).
     case albumArt
 
     var title: String {

@@ -60,7 +60,11 @@ enum CaptureSource: Equatable {
     /// An input device (microphone, line-in, audio interface), by device UID.
     case input(String)
 
-    static let spotify = CaptureSource.app(NowPlayingModel.spotifyBundleID)
+    static let spotify = CaptureSource.app(Player.spotify.bundleID)
+    static let appleMusic = CaptureSource.app(Player.music.bundleID)
+
+    /// The music player this source belongs to, if any.
+    var player: Player? { if case .app(let bid) = self { return Player(bundleID: bid) } else { return nil } }
 
     init?(storage: String) {
         if storage == "system" { self = .system }
@@ -173,7 +177,7 @@ final class AudioTap {
         var newTap = AudioObjectID(kAudioObjectUnknown)
         var err = AudioHardwareCreateProcessTap(desc, &newTap)
         guard err == noErr else {
-            onStatus?("Tap failed (\(err)). Allow RingVisz under System Settings › Privacy › Screen & System Audio Recording.")
+            onStatus?("Can’t capture audio (\(err)). Allow RingVisz under System Settings › Privacy & Security › Screen & System Audio Recording.")
             return
         }
         tapID = newTap
@@ -186,7 +190,7 @@ final class AudioTap {
         }
 
         let aggDesc: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "RingVisz Aggregate",
+            kAudioAggregateDeviceNameKey: Self.aggregateName,
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,
@@ -221,7 +225,7 @@ final class AudioTap {
             }
             return
         case .denied, .restricted:
-            onStatus?("Allow RingVisz under System Settings › Privacy › Microphone")
+            onStatus?("Allow RingVisz under System Settings › Privacy & Security › Microphone")
             return
         default:
             break
@@ -354,6 +358,8 @@ final class AudioTap {
         return match.map { (bundleID: $0.0, name: $0.1) }
     }
 
+    static let aggregateName = "RingVisz Aggregate"
+
     static func inputDevices() -> [InputDevice] {
         var addr = address(kAudioHardwarePropertyDevices)
         var size: UInt32 = 0
@@ -368,7 +374,8 @@ final class AudioTap {
             var sSize: UInt32 = 0
             guard AudioObjectGetPropertyDataSize(dev, &sAddr, 0, nil, &sSize) == noErr, sSize > 0,
                   let uid = stringProperty(dev, kAudioDevicePropertyDeviceUID),
-                  let name = stringProperty(dev, kAudioObjectPropertyName) else { return nil }
+                  let name = stringProperty(dev, kAudioObjectPropertyName),
+                  name != Self.aggregateName else { return nil }  // our own capture device
             var transport: UInt32 = 0
             var tSize = UInt32(MemoryLayout<UInt32>.size)
             var tAddr = address(kAudioDevicePropertyTransportType)

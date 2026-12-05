@@ -7,9 +7,12 @@
     <key>com.apple.security.network.client</key><true/>
     <!-- Input devices as an audio source -->
     <key>com.apple.security.device.audio-input</key><true/>
-    <!-- Spotify now-playing + playback controls over Apple Events -->
+    <!-- Now-playing info + playback controls for Spotify and Apple Music over Apple Events -->
     <key>com.apple.security.automation.apple-events</key><true/>
     <key>com.apple.security.temporary-exception.apple-events</key>
-    <array><string>com.spotify.client</string></array>
+    <array>
+        <string>com.spotify.client</string>
+        <string>com.apple.Music</string>
+    </array>
 </dict>
 </plist>

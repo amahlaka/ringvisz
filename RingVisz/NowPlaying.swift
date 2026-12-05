@@ -7,18 +7,77 @@ enum DisplayMode: String, CaseIterable {
     func visible(hovering: Bool) -> Bool { self == .always || (self == .hover && hovering) }
 }
 
-/// Spotify now-playing state and controls, via Spotify's AppleScript interface.
-/// Only talks to Spotify while it is already running (scripting it never launches it).
-final class NowPlayingModel: ObservableObject {
-    static let spotifyBundleID = "com.spotify.client"
+/// A music player RingVisz can read now-playing info from and control over Apple Events.
+enum Player: String, CaseIterable {
+    case spotify, music
 
+    var bundleID: String {
+        switch self {
+        case .spotify: return "com.spotify.client"
+        case .music: return "com.apple.Music"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .spotify: return "Spotify"
+        case .music: return "Music"
+        }
+    }
+
+    /// Distributed notification the player posts when the track or play state changes.
+    var changeNotification: String {
+        switch self {
+        case .spotify: return "com.spotify.client.PlaybackStateChanged"
+        case .music: return "com.apple.Music.playerInfo"
+        }
+    }
+
+    init?(bundleID: String) {
+        guard let p = Player.allCases.first(where: { $0.bundleID == bundleID }) else { return nil }
+        self = p
+    }
+
+    var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
+
+    /// Returns {state} or {state, name, artist, album, duration (s), position (s), artwork URL or ""}.
+    fileprivate var pollSource: String {
+        switch self {
+        case .spotify:
+            return """
+            tell application id "com.spotify.client"
+                set s to player state as string
+                if s is "stopped" then return {s}
+                set t to current track
+                return {s, name of t, artist of t, album of t, (duration of t) / 1000, player position, artwork url of t}
+            end tell
+            """
+        case .music:
+            return """
+            tell application id "com.apple.Music"
+                set s to player state as string
+                if s is "stopped" then return {s}
+                set t to current track
+                return {s, name of t, artist of t, album of t, duration of t, player position, ""}
+            end tell
+            """
+        }
+    }
+}
+
+/// Now-playing state and controls for Spotify or Apple Music, via their AppleScript interfaces.
+/// Only talks to a player while it is already running (scripting it never launches it).
+final class NowPlayingModel: ObservableObject {
     // What to show (user settings)
     @Published var infoMode: DisplayMode = .always { didSet { settingsChanged() } }
     @Published var artMode: DisplayMode = .always { didSet { settingsChanged() } }
     @Published var controls: DisplayMode = .hover { didSet { settingsChanged() } }
     @Published var hovering = false
+    /// Follow only this player (when the audio source is that app); nil picks whichever is playing.
+    var pinnedPlayer: Player? { didSet { if pinnedPlayer != oldValue { settingsChanged() } } }
 
-    // Spotify state
+    // Player state
+    @Published private(set) var player: Player?
     @Published private(set) var running = false
     @Published private(set) var state = "stopped"   // playing / paused / stopped
     @Published private(set) var title = ""
@@ -43,31 +102,21 @@ final class NowPlayingModel: ObservableObject {
     }
 
     private var timer: Timer?
-    private var artworkURL: String?
+    private var artworkKey: String?
     private var observers: [NSObjectProtocol] = []
     private var started = false
     private var inFlight = false
-    private let scriptQueue = DispatchQueue(label: "ringvisz.spotify-script")
-
-    private lazy var pollScript: NSAppleScript? = {
-        let s = NSAppleScript(source: """
-        tell application id "\(Self.spotifyBundleID)"
-            set s to player state as string
-            if s is "stopped" then return {s}
-            set t to current track
-            return {s, name of t, artist of t, album of t, duration of t, player position, artwork url of t}
-        end tell
-        """)
-        s?.compileAndReturnError(nil)
-        return s
-    }()
+    private let scriptQueue = DispatchQueue(label: "ringvisz.player-script")
+    private var pollScripts: [Player: NSAppleScript] = [:]   // used only on scriptQueue
 
     func start() {
         started = true
         let dnc = DistributedNotificationCenter.default()
-        observers.append(dnc.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] _ in
-            self?.refresh()
-        })
+        for p in Player.allCases {
+            observers.append(dnc.addObserver(forName: .init(p.changeNotification), object: nil, queue: .main) { [weak self] _ in
+                self?.refresh()
+            })
+        }
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.refresh() })
@@ -81,34 +130,48 @@ final class NowPlayingModel: ObservableObject {
     }
 
     private struct Snapshot {
+        var player: Player
         var state = "stopped", title = "", artist = "", album = ""
         var duration = 0.0, position = 0.0, artworkURL: String?
         var errorCode: Int?
     }
 
-    /// AppleScript calls run on their own serial queue: they can block (Spotify busy, or macOS
+    /// AppleScript calls run on their own serial queue: they can block (player busy, or macOS
     /// waiting on the Automation permission prompt) and must never stall the UI.
     func refresh() {
-        running = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.spotifyBundleID).isEmpty
+        let candidates = (pinnedPlayer.map { [$0] } ?? Player.allCases).filter(\.isRunning)
+        running = !candidates.isEmpty
         guard running, wantsAnything else {
-            if !running { state = "stopped"; title = "" }
+            if !running { state = "stopped"; title = ""; player = nil; problem = nil; setArtwork(key: nil, nil) }
             return
         }
         guard !inFlight else { return }
         inFlight = true
+        let previous = player
         scriptQueue.async { [weak self] in
             guard let self else { return }
-            let snap = self.query()
+            let snaps = candidates.map { self.query($0) }
+            // Prefer a playing player, then the one already shown, then any with a track.
+            let pick = snaps.first { $0.state == "playing" }
+                ?? snaps.first { $0.player == previous && $0.errorCode == nil && $0.state != "stopped" }
+                ?? snaps.first { $0.errorCode == nil && $0.state != "stopped" }
+                ?? snaps.first { $0.errorCode != nil }
+                ?? snaps[0]
             DispatchQueue.main.async {
                 self.inFlight = false
-                self.apply(snap)
+                self.apply(pick)
             }
         }
     }
 
-    private func query() -> Snapshot {
-        var snap = Snapshot()
-        guard let script = pollScript else { return snap }
+    private func query(_ player: Player) -> Snapshot {
+        var snap = Snapshot(player: player)
+        if pollScripts[player] == nil {
+            let s = NSAppleScript(source: player.pollSource)
+            s?.compileAndReturnError(nil)
+            pollScripts[player] = s
+        }
+        guard let script = pollScripts[player] else { return snap }
         var err: NSDictionary?
         let result = script.executeAndReturnError(&err)
         if let err {
@@ -120,17 +183,18 @@ final class NowPlayingModel: ObservableObject {
         snap.title = result.atIndex(2)?.stringValue ?? ""
         snap.artist = result.atIndex(3)?.stringValue ?? ""
         snap.album = result.atIndex(4)?.stringValue ?? ""
-        snap.duration = (result.atIndex(5)?.doubleValue ?? 0) / 1000
+        snap.duration = result.atIndex(5)?.doubleValue ?? 0
         snap.position = result.atIndex(6)?.doubleValue ?? 0
-        snap.artworkURL = result.atIndex(7)?.stringValue
+        snap.artworkURL = result.atIndex(7)?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         return snap
     }
 
     private func apply(_ snap: Snapshot) {
+        player = snap.player
         if let code = snap.errorCode {
-            NSLog("RingVisz Spotify script error %d", code)
+            NSLog("RingVisz %@ script error %d", snap.player.name, code)
             problem = code == -1743
-                ? "Allow RingVisz to control Spotify in System Settings › Privacy & Security › Automation"
+                ? "Allow RingVisz to control \(snap.player.name) in System Settings › Privacy & Security › Automation"
                 : nil
             return
         }
@@ -139,27 +203,54 @@ final class NowPlayingModel: ObservableObject {
         guard state != "stopped" else { return }
         if snap.title != title {
             title = snap.title
-            if ProcessInfo.processInfo.environment["RINGVISZ_DEBUG"] != nil { NSLog("RingVisz now playing: %@", title) }
+            if ProcessInfo.processInfo.environment["RINGVISZ_DEBUG"] != nil {
+                NSLog("RingVisz now playing (%@): %@", snap.player.name, title)
+            }
         }
         artist = snap.artist
         album = snap.album
         duration = snap.duration
         position = snap.position
         positionDate = Date()
-        loadArtwork(snap.artworkURL)
+        loadArtwork(snap)
     }
 
-    private func loadArtwork(_ urlString: String?) {
-        guard urlString != artworkURL else { return }
-        artworkURL = urlString
-        guard let urlString, let url = URL(string: urlString) else { artwork = nil; return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            let img = data.flatMap(NSImage.init(data:))
-            DispatchQueue.main.async {
-                guard let self, self.artworkURL == urlString else { return }
-                self.artwork = img
+    private func setArtwork(key: String?, _ image: NSImage?) {
+        artworkKey = key
+        if artwork !== image { artwork = image }
+    }
+
+    private func loadArtwork(_ snap: Snapshot) {
+        switch snap.player {
+        case .spotify:
+            // Spotify gives a URL to its cover image.
+            let key = snap.artworkURL
+            guard key != artworkKey else { return }
+            artworkKey = key
+            guard let key, let url = URL(string: key) else { artwork = nil; return }
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                let img = data.flatMap(NSImage.init(data:))
+                DispatchQueue.main.async {
+                    guard let self, self.artworkKey == key else { return }
+                    self.artwork = img
+                }
+            }.resume()
+        case .music:
+            // Music hands over the image data itself; fetch it once per track.
+            let key = "music|\(snap.title)|\(snap.artist)|\(snap.album)"
+            guard key != artworkKey else { return }
+            artworkKey = key
+            scriptQueue.async { [weak self] in
+                var err: NSDictionary?
+                let src = "tell application id \"\(Player.music.bundleID)\" to get raw data of artwork 1 of current track"
+                let data = NSAppleScript(source: src)?.executeAndReturnError(&err).data
+                let img = err == nil ? NSImage(data: data ?? Data()) : nil
+                DispatchQueue.main.async {
+                    guard let self, self.artworkKey == key else { return }
+                    self.artwork = img
+                }
             }
-        }.resume()
+        }
     }
 
     // MARK: - Controls
@@ -172,8 +263,8 @@ final class NowPlayingModel: ObservableObject {
     }
 
     private func command(_ cmd: String) {
-        guard running else { return }
-        let src = "tell application id \"\(Self.spotifyBundleID)\" to \(cmd)"
+        guard running, let player, player.isRunning else { return }
+        let src = "tell application id \"\(player.bundleID)\" to \(cmd)"
         scriptQueue.async { [weak self] in
             var err: NSDictionary?
             NSAppleScript(source: src)?.executeAndReturnError(&err)

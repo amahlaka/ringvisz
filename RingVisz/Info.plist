@@ -16,12 +16,13 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>ITSAppUsesNonExemptEncryption</key><false/>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Arttu Mahlakaarto. All rights reserved.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>RingVisz reads what Spotify is playing and sends play/pause/skip when you use the controls in the ring.</string>
+    <string>RingVisz shows the song that is playing in Spotify or Apple Music, and sends play, pause, skip and seek when you use the controls in the ring. It doesn’t change your library or playlists.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>RingVisz visualizes the input device you pick as the audio source (only when you choose one).</string>
+    <string>RingVisz draws the visualizer from the input device you choose as the audio source, such as a microphone or audio interface. Audio is analyzed live on your Mac and is never recorded, saved or sent anywhere.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>RingVisz listens to the audio output of the app you pick (read-only) to draw the visualizer. Your audio is never routed, changed or recorded.</string>
+    <string>RingVisz reads the sound of the app you choose (or all system audio) to draw the visualizer. Audio is analyzed live on your Mac and is never recorded, saved or sent anywhere, and your sound output isn’t changed.</string>
 </dict>
 </plist>

@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let sensitivities: [(String, Float)] = [("Low", 0.75), ("Normal", 1.0), ("High", 1.4)]
     private let solidColors: [(String, NSColor)] = [
         ("White", NSColor(white: 0.92, alpha: 1)),
-        ("Spotify Green", NSColor(red: 0.12, green: 0.84, blue: 0.38, alpha: 1)),
+        ("Green", NSColor(red: 0.12, green: 0.84, blue: 0.38, alpha: 1)),
         ("Mint", NSColor(red: 0.55, green: 1.0, blue: 0.80, alpha: 1)),
         ("Cyan", NSColor(red: 0.35, green: 0.85, blue: 1.0, alpha: 1)),
         ("Ice Blue", NSColor(red: 0.70, green: 0.86, blue: 1.0, alpha: 1)),
@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if let hex = defaults.string(forKey: "customColor"), let c = NSColor(hex: hex) { customColor = c }
         if let choice = defaults.string(forKey: "colorChoice") {
-            colorChoice = choice
+            colorChoice = choice == "solid:Spotify Green" ? "solid:Green" : choice  // renamed
         } else if let legacy = defaults.string(forKey: "colorName") {  // older versions
             colorChoice = legacy == "Reactive" ? "reactive:rainbow" : "solid:" + legacy
         }
@@ -95,6 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ringView.fillStyle = FillStyle(rawValue: defaults.string(forKey: "fillStyle") ?? "") ?? .none
         panel.ignoresMouseEvents = defaults.bool(forKey: "clickThrough")
         tap.source = CaptureSource(storage: defaults.string(forKey: "source") ?? "") ?? .spotify
+        #if DEBUG
+        // Testing aid: RINGVISZ_SOURCE=app:com.apple.Music (same format as the saved setting).
+        if let s = ProcessInfo.processInfo.environment["RINGVISZ_SOURCE"], let src = CaptureSource(storage: s) { tap.source = src }
+        #endif
+        nowPlaying.pinnedPlayer = tap.source.player
 
         panel.orderFrontRegardless()
         setupMenu()
@@ -209,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func pickSource(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let src = CaptureSource(storage: raw) else { return }
         tap.source = src
+        nowPlaying.pinnedPlayer = src.player
         defaults.set(src.storage, forKey: "source")
     }
 
@@ -233,13 +239,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if #available(macOS 14.0, *) { menu.addItem(.sectionHeader(title: title)) }
         }
 
-        let spotifyPlaying = apps.first { $0.bundleID == NowPlayingModel.spotifyBundleID }?.isPlaying ?? false
-        add("Spotify", .spotify, playing: spotifyPlaying, to: menu)
+        let playerIDs = Set(Player.allCases.map(\.bundleID))
+        for p in Player.allCases {
+            let playing = apps.first { $0.bundleID == p.bundleID }?.isPlaying ?? false
+            add(p == .music ? "Apple Music" : p.name, .app(p.bundleID), playing: playing, to: menu)
+        }
         add("All System Audio", .system, to: menu)
 
         // Other apps with audio open right now (plus the selected one, even if it's quiet/closed).
-        var others = apps.filter { $0.bundleID != NowPlayingModel.spotifyBundleID }
-        if case .app(let bid) = current, bid != NowPlayingModel.spotifyBundleID, !others.contains(where: { $0.bundleID == bid }) {
+        var others = apps.filter { !playerIDs.contains($0.bundleID) }
+        if case .app(let bid) = current, !playerIDs.contains(bid), !others.contains(where: { $0.bundleID == bid }) {
             others.append(AudioApp(bundleID: bid, name: AudioTap.appName(bid), isPlaying: false))
         }
         header("Apps")
@@ -375,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .spectrum: "Bass red → treble violet; loud frequencies glow brighter.",
             .heat: "Quiet is deep blue, loud goes red → orange → white.",
             .pulse: "Each beat jumps to a new color with a white flash.",
-            .albumArt: "Colors from the current Spotify album cover (needs Song Info or Album Art enabled).",
+            .albumArt: "Colors from the current album cover in Spotify or Apple Music (needs Song Info or Album Art enabled).",
         ]
         for style in ReactiveStyle.allCases { add(style.title, "reactive:" + style.rawValue, tip: tips[style]) }
         m.addItem(.separator())
