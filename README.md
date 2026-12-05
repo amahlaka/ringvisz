@@ -36,6 +36,8 @@ System Settings › Privacy & Security › Screen & System Audio Recording.
 ## Use
 
 - Drag the ring to move it. Scroll over it to resize.
+- Size › Extra Large puts a big ring in the middle of the screen. **Full Screen** (⌃⌘F) fills the screen with black
+  behind the biggest ring that fits. Move the mouse to show the controls. Esc, a double-click, ⌃⌘F or switching apps leaves it.
 - Menu bar icon (dashed circle): set the audio source (Spotify, Apple Music, any app, all system audio or an input), size, sensitivity and color,
   turn click-through on or off, or quit.
 - Debug: turn on the `RINGVISZ_DEBUG` variable in the scheme (Edit Scheme › Run › Arguments) to log band levels.

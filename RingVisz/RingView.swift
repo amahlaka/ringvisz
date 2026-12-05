@@ -138,6 +138,20 @@ final class RingView: NSView {
 
     override var isFlipped: Bool { false }
     override var mouseDownCanMoveWindow: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    /// Full screen hooks: double-click and Esc leave it; mouse movement shows controls for a moment.
+    var onDoubleClick: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onMouseMoved: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { onDoubleClick?() }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) { onMouseMoved?() }
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
 
     override func scrollWheel(with event: NSEvent) {
         let dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
@@ -147,7 +161,7 @@ final class RingView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
 

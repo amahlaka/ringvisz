@@ -3,7 +3,9 @@ import Combine
 import SwiftUI
 
 final class FloatingPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    /// Only in full screen, so Esc reaches the ring; otherwise the ring never takes focus.
+    var allowsKey = false
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 }
 
@@ -17,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let defaults = UserDefaults.standard
 
-    private let sizes: [(String, CGFloat)] = [("Small", 220), ("Medium", 340), ("Large", 500)]
+    private let sizes: [(String, CGFloat)] = [("Small", 220), ("Medium", 340), ("Large", 500), ("Extra Large", 800)]
     private let sensitivities: [(String, Float)] = [("Low", 0.75), ("Normal", 1.0), ("High", 1.4)]
     private let solidColors: [(String, NSColor)] = [
         ("White", NSColor(white: 0.92, alpha: 1)),
@@ -35,6 +37,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var customColor = NSColor(red: 1.0, green: 0.45, blue: 0.75, alpha: 1)
     private var colorChoice = "reactive:rainbow"   // reactive:<style> | solid:<name> | custom
     private var cancellables = Set<AnyCancellable>()
+    // Full screen
+    private var windowedFrame: NSRect?
+    private var windowedClickThrough = false
+    private var hoverTimer: Timer?
+    private var resignObserver: NSObjectProtocol?
+    private var keyMonitor: Any?
+    private var isFullScreen: Bool { windowedFrame != nil }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let side = CGFloat(defaults.object(forKey: "size") as? Double ?? 340)
@@ -55,7 +64,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         ringView = RingView(tap: tap, analyzer: analyzer)
         ringView.onResize = { [weak self] delta in self?.resize(by: delta) }
-        ringView.onHoverChanged = { [weak self] h in self?.nowPlaying.hovering = h }
+        ringView.onHoverChanged = { [weak self] h in
+            guard let self, !self.isFullScreen else { return }
+            self.nowPlaying.hovering = h
+        }
+        ringView.onDoubleClick = { [weak self] in self?.setFullScreen(false) }
+        ringView.onCancel = { [weak self] in self?.setFullScreen(false) }
+        ringView.onMouseMoved = { [weak self] in self?.fullScreenMouseMoved() }
         panel.contentView = ringView
 
         let host = CenterHostingView(rootView: CenterView(model: nowPlaying))
@@ -113,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         tap.start()
         nowPlaying.start()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["RINGVISZ_FULLSCREEN"] != nil { setFullScreen(true) }
+        #endif
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -120,8 +138,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func resize(by delta: CGFloat) {
+        guard !isFullScreen else { return }
         var f = panel.frame
-        let newSide = max(140, min(900, f.width + delta))
+        let maxSide = min(1400, (panel.screen ?? NSScreen.main)?.visibleFrame.height ?? 900)
+        let newSide = max(140, min(maxSide, f.width + delta))
         f.origin.x -= (newSide - f.width) / 2
         f.origin.y -= (newSide - f.height) / 2
         f.size = NSSize(width: newSide, height: newSide)
@@ -148,9 +168,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         show.target = self
         menu.addItem(show)
 
+        let full = NSMenuItem(title: "Full Screen", action: #selector(toggleFullScreen), keyEquivalent: "f")
+        full.keyEquivalentModifierMask = [.control, .command]
+        full.target = self
+        full.state = isFullScreen ? .on : .off
+        full.toolTip = "Fills the screen with black. Press Esc or double-click to leave."
+        menu.addItem(full)
+
         let click = NSMenuItem(title: "Click-Through (lock in place)", action: #selector(toggleClickThrough), keyEquivalent: "")
         click.target = self
-        click.state = panel.ignoresMouseEvents ? .on : .off
+        click.state = (isFullScreen ? windowedClickThrough : panel.ignoresMouseEvents) ? .on : .off
         menu.addItem(click)
         menu.addItem(.separator())
 
@@ -161,7 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(sourceItem)
         let channels: [(String, ChannelMode)] = [("Mono (mirrored)", .mono), ("Stereo (left | right)", .stereo)]
         menu.addItem(submenu("Channels", items: channels.map { ($0.0, ringView.channelMode == $0.1) }, action: #selector(pickChannels(_:))))
-        menu.addItem(submenu("Size", items: sizes.map { ($0.0, abs(panel.frame.width - $0.1) < 1) }, action: #selector(pickSize(_:))))
+        let current = isFullScreen ? windowedFrame?.width ?? 0 : panel.frame.width
+        menu.addItem(submenu("Size", items: sizes.map { ($0.0, abs(current - $0.1) < 1) }, action: #selector(pickSize(_:))))
         let fills: [(String, FillStyle)] = [("None", .none), ("Solid Color", .solid), ("Black Hole", .blackHole), ("Infinity Mirror", .mirror)]
         menu.addItem(submenu("Fill", items: fills.map { ($0.0, ringView.fillStyle == $0.1) }, action: #selector(pickFill(_:))))
         if ringView.fillStyle != .none {
@@ -206,6 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleClickThrough() {
+        guard !isFullScreen else { return }
         panel.ignoresMouseEvents.toggle()
         defaults.set(panel.ignoresMouseEvents, forKey: "clickThrough")
         rebuildMenu()
@@ -271,8 +300,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func pickSize(_ sender: NSMenuItem) {
+        setFullScreen(false)
         resize(by: sizes[sender.tag].1 - panel.frame.width)
+        if sizes[sender.tag].0 == "Extra Large", let screen = panel.screen ?? NSScreen.main {
+            // Big enough to be the centerpiece: put it in the middle of the screen.
+            let v = screen.visibleFrame, f = panel.frame
+            panel.setFrameOrigin(NSPoint(x: v.midX - f.width / 2, y: v.midY - f.height / 2))
+        }
         rebuildMenu()
+    }
+
+    // MARK: - Full screen
+
+    @objc private func toggleFullScreen() { setFullScreen(!isFullScreen) }
+
+    private func setFullScreen(_ on: Bool) {
+        guard on != isFullScreen else { return }
+        if on {
+            guard let screen = panel.screen ?? NSScreen.main else { return }
+            windowedFrame = panel.frame
+            windowedClickThrough = panel.ignoresMouseEvents
+            panel.ignoresMouseEvents = false
+            panel.isMovable = false
+            panel.backgroundColor = .black
+            panel.level = .screenSaver
+            panel.setFrame(screen.frame, display: true)
+            if !panel.isVisible { panel.orderFrontRegardless() }
+            panel.allowsKey = true
+            panel.makeKey()
+            panel.makeFirstResponder(ringView)
+            NSApp.activate(ignoringOtherApps: true)
+            nowPlaying.hovering = false
+            NSCursor.setHiddenUntilMouseMoves(true)
+            // Switching to another app (⌘-Tab, Mission Control) leaves full screen, so nothing gets stuck behind it.
+            resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
+                                                                    object: nil, queue: .main) { [weak self] _ in
+                self?.setFullScreen(false)
+            }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                let mods = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                if e.keyCode == 53 || (e.charactersIgnoringModifiers == "f" && mods == [.control, .command]) {
+                    self?.setFullScreen(false); return nil
+                }
+                return e
+            }
+        } else {
+            if let o = resignObserver { NotificationCenter.default.removeObserver(o) }
+            if let m = keyMonitor { NSEvent.removeMonitor(m) }
+            resignObserver = nil; keyMonitor = nil
+            hoverTimer?.invalidate()
+            let frame = windowedFrame!
+            windowedFrame = nil
+            panel.allowsKey = false
+            panel.resignKey()
+            panel.level = .floating
+            panel.backgroundColor = .clear
+            panel.isMovable = true
+            panel.ignoresMouseEvents = windowedClickThrough
+            panel.setFrame(frame, display: true)
+            nowPlaying.hovering = false
+            NSCursor.unhide()
+        }
+        rebuildMenu()
+    }
+
+    /// In full screen, moving the mouse shows the hover-only parts for a few seconds, then hides them and the cursor.
+    private func fullScreenMouseMoved() {
+        guard isFullScreen else { return }
+        nowPlaying.hovering = true
+        hoverTimer?.invalidate()
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            self?.nowPlaying.hovering = false
+            NSCursor.setHiddenUntilMouseMoves(true)
+        }
     }
 
     /// A labelled slider row for the menu.
