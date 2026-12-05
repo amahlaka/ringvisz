@@ -130,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         nowPlaying.start()
         #if DEBUG
         if ProcessInfo.processInfo.environment["RINGVISZ_FULLSCREEN"] != nil { setFullScreen(true) }
+        if ProcessInfo.processInfo.environment["RINGVISZ_DEMO"] != nil {
+            nowPlaying.showDemoTrack(title: "Neon Drift", artist: "Aurora Lines", album: "Night Signals",
+                                     duration: 214, position: 92, artwork: Self.demoCover())
+        }
         #endif
     }
 
@@ -309,6 +313,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         rebuildMenu()
     }
+
+    #if DEBUG
+    /// A made-up album cover for screenshots: a neon horizon with a glowing sun.
+    static func demoCover() -> NSImage {
+        NSImage(size: NSSize(width: 640, height: 640), flipped: false) { r in
+            NSGradient(colors: [NSColor(srgbRed: 0.98, green: 0.36, blue: 0.62, alpha: 1),
+                                NSColor(srgbRed: 0.42, green: 0.16, blue: 0.78, alpha: 1),
+                                NSColor(srgbRed: 0.05, green: 0.04, blue: 0.20, alpha: 1)])!
+                .draw(in: r, angle: -90)
+            // Sun with horizontal cut-outs.
+            let sun = NSRect(x: r.midX - 170, y: r.midY - 110, width: 340, height: 340)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(ovalIn: sun).addClip()
+            NSGradient(colors: [NSColor(srgbRed: 1.0, green: 0.85, blue: 0.35, alpha: 1),
+                                NSColor(srgbRed: 1.0, green: 0.35, blue: 0.45, alpha: 1)])!.draw(in: sun, angle: -90)
+            NSColor(srgbRed: 0.55, green: 0.18, blue: 0.70, alpha: 1).setFill()
+            for i in 0..<6 {
+                let h = CGFloat(4 + i * 3)
+                NSRect(x: sun.minX, y: sun.minY + 20 + CGFloat(i) * 26, width: sun.width, height: h).fill()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            // Grid floor.
+            NSColor(srgbRed: 0.06, green: 0.03, blue: 0.18, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: r.width, height: r.midY - 110).fill()
+            NSColor(srgbRed: 0.25, green: 0.95, blue: 1.0, alpha: 0.8).setStroke()
+            let floorTop = r.midY - 110
+            for i in 0...8 {
+                let y = floorTop * pow(CGFloat(i) / 8, 1.8)
+                let p = NSBezierPath(); p.move(to: NSPoint(x: 0, y: y)); p.line(to: NSPoint(x: r.width, y: y)); p.lineWidth = 2; p.stroke()
+            }
+            for i in -8...8 {
+                let p = NSBezierPath()
+                p.move(to: NSPoint(x: r.midX + CGFloat(i) * 18, y: floorTop))
+                p.line(to: NSPoint(x: r.midX + CGFloat(i) * 120, y: 0)); p.lineWidth = 2; p.stroke()
+            }
+            return true
+        }
+    }
+    #endif
 
     // MARK: - Full screen
 

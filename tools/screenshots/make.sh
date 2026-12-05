@@ -1,6 +1,8 @@
 #!/bin/zsh
 # Regenerates the App Store screenshots in docs/screenshots (2880×1800 JPEG).
-# Play music first (Spotify or Apple Music) so the ring has something to show; your running RingVisz is restarted.
+# Play music first (any app) so the ring has something to move to; your running RingVisz is restarted.
+# Uses the Debug build with RINGVISZ_DEMO=1, which shows a made-up track ("Neon Drift" by Aurora Lines) with a generated
+# cover instead of what's really playing, so no third-party titles or artwork end up in the screenshots.
 # Settings are passed as launch arguments, which macOS applies for that launch only, so your saved settings stay as
 # they are. Needs Screen Recording permission for the terminal.
 set -euo pipefail
@@ -8,8 +10,9 @@ cd "$(dirname "$0")/../.."
 ROOT=$PWD
 WORK=$(mktemp -d)
 OUT=$ROOT/docs/screenshots
-APP=$ROOT/build/DerivedData/Build/Products/Release/RingVisz.app
-[[ -d $APP ]] || ./build.sh
+APP=$ROOT/build/DerivedData/Build/Products/Debug/RingVisz.app
+xcodebuild -project RingVisz.xcodeproj -scheme RingVisz -configuration Debug -derivedDataPath build/DerivedData \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build -quiet
 swiftc -O -o $WORK/winid tools/screenshots/winid.swift
 swiftc -O -o $WORK/compose tools/screenshots/compose.swift
 mkdir -p $OUT
@@ -19,7 +22,7 @@ R='<real>'; E='</real>'
 capture() {
   local name=$1; shift
   pkill -x RingVisz || true; sleep 1
-  open -n $APP --args -"NSWindow Frame RingViszPanel" "464 158 800 800 0 0 1728 1117 " -size "${R}800$E" "$@"
+  open -n --env RINGVISZ_DEMO=1 $APP --args -"NSWindow Frame RingViszPanel" "464 158 800 800 0 0 1728 1117 " -size "${R}800$E" "$@"
   sleep 6
   local id=$($WORK/winid)
   for i in 1 2 3 4 5 6; do screencapture -x -o -l $id $WORK/$name-$i.png; sleep 0.35; done
@@ -46,5 +49,6 @@ shot 4-black-hole "Colors that react to the beat" "Rainbow, spectrum, heat, beat
 shot 5-stereo "Left and right channels" "No audio routing, so your sound quality stays the same" 0.52 0.66 \
   -colorChoice reactive:spectrum -fillStyle none $off -intensity "${R}0.8$E" -brightness "${R}0.85$E" -channels stereo
 
-pkill -x RingVisz || true; open $APP
+pkill -x RingVisz || true
+[[ -d build/RingVisz.app ]] && open build/RingVisz.app
 rm -rf $WORK

@@ -125,6 +125,27 @@ final class NowPlayingModel: ObservableObject {
         refresh()
     }
 
+    #if DEBUG
+    /// Screenshot aid: show a made-up track instead of asking the players (RINGVISZ_DEMO=1).
+    private var demo = false
+
+    func showDemoTrack(title: String, artist: String, album: String, duration: Double, position: Double, artwork: NSImage) {
+        demo = true
+        player = .music
+        running = true
+        problem = nil
+        state = "playing"
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+        self.position = position
+        positionDate = Date()
+        artworkKey = "demo"
+        self.artwork = artwork
+    }
+    #endif
+
     private func settingsChanged() {
         if started && wantsAnything { refresh() }
     }
@@ -139,6 +160,9 @@ final class NowPlayingModel: ObservableObject {
     /// AppleScript calls run on their own serial queue: they can block (player busy, or macOS
     /// waiting on the Automation permission prompt) and must never stall the UI.
     func refresh() {
+        #if DEBUG
+        if demo { return }
+        #endif
         let candidates = (pinnedPlayer.map { [$0] } ?? Player.allCases).filter(\.isRunning)
         running = !candidates.isEmpty
         guard running, wantsAnything else {
@@ -190,6 +214,9 @@ final class NowPlayingModel: ObservableObject {
     }
 
     private func apply(_ snap: Snapshot) {
+        #if DEBUG
+        if demo { return }
+        #endif
         player = snap.player
         if let code = snap.errorCode {
             NSLog("RingVisz %@ script error %d", snap.player.name, code)
@@ -263,6 +290,9 @@ final class NowPlayingModel: ObservableObject {
     }
 
     private func command(_ cmd: String) {
+        #if DEBUG
+        if demo { return }
+        #endif
         guard running, let player, player.isRunning else { return }
         let src = "tell application id \"\(player.bundleID)\" to \(cmd)"
         scriptQueue.async { [weak self] in

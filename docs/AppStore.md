@@ -35,10 +35,10 @@ Leave out the Spotify logo, and Apple logos or product images, in screenshots. A
 ## Screenshots
 
 Five 2880×1800 JPEGs in `docs/screenshots/`: hero, now playing, infinity mirror, black hole + reactive colors, stereo.
-Regenerate them with `tools/screenshots/make.sh` while music is playing.
+Regenerate them with `tools/screenshots/make.sh` while music is playing in any app.
 
-`2-now-playing.jpg` shows a real album cover and track (Eppu Normaali). Third-party artwork in screenshots can get
-flagged under 5.2.2. To be safe, re-shoot it with a royalty-free track or one you have rights to, or upload the other four only.
+The screenshot script runs the Debug build with `RINGVISZ_DEMO=1`. That shows a made-up track ("Neon Drift" by Aurora
+Lines) with a generated cover, so no third-party titles or artwork appear. The ring still reacts to whatever is playing.
 
 ## App Privacy ("nutrition label")
 
